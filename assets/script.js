@@ -937,7 +937,10 @@
     const hEl = document.getElementById('cdHours');
     const mEl = document.getElementById('cdMins');
     const sEl = document.getElementById('cdSecs');
+    const labelEl = document.querySelector('.ticket-label');
+    const subEl = document.querySelector('.ticket-sub');
     const pad = (n) => String(n).padStart(2, '0');
+    let timerId = null;
 
     function tick() {
       const diff = Math.max(0, targetMs - Date.now());
@@ -950,10 +953,16 @@
       if (hEl) hEl.textContent = pad(hours);
       if (mEl) mEl.textContent = pad(mins);
       if (sEl) sEl.textContent = pad(secs);
+
+      if (diff === 0) {
+        if (labelEl) labelEl.textContent = 'Новогодняя акция завершилась';
+        if (subEl) subEl.textContent = 'Актуальные цены и условия — в Telegram-боте';
+        if (timerId) clearInterval(timerId);
+      }
     }
 
     tick();
-    setInterval(tick, 1000);
+    timerId = setInterval(tick, 1000);
   }
 
   /* ========================================================================
@@ -1130,6 +1139,8 @@
     const detailOverlay = document.getElementById('detailOverlay');
     const heroBuyAllBtn = document.getElementById('heroBuyAllBtn');
     const bundleBuyBtn = document.getElementById('bundleBuyBtn');
+    const copySiteUrlBtn = document.getElementById('copySiteUrlBtn');
+    const filterBar = document.getElementById('filterBar');
 
     if (headerCartBtn) headerCartBtn.addEventListener('click', () => openCartDrawer(headerCartBtn));
     if (mobileCartBtn) mobileCartBtn.addEventListener('click', () => openCartDrawer(mobileCartBtn));
@@ -1141,6 +1152,31 @@
     if (detailOverlay) detailOverlay.addEventListener('click', closeDetailSheet);
     if (heroBuyAllBtn) heroBuyAllBtn.addEventListener('click', () => addAllToCart(true));
     if (bundleBuyBtn) bundleBuyBtn.addEventListener('click', () => addAllToCart(true));
+
+    if (copySiteUrlBtn) {
+      copySiteUrlBtn.addEventListener('click', async () => {
+        const shareUrl = state.catalog?.shop?.siteUrl || window.location.href;
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          showToast('Ссылка на новогоднюю витрину скопирована', false);
+        } catch (_) {
+          showToast('Скопируйте адрес из строки браузера', false);
+        }
+      });
+    }
+
+    if (filterBar) {
+      filterBar.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        const tabs = Array.from(filterBar.querySelectorAll('[role="tab"]'));
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+        tabs[nextIdx].focus();
+        tabs[nextIdx].click();
+      });
+    }
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -1170,7 +1206,11 @@
       }
     }
 
-    // Удаляем из сохранённой корзины устаревшие ID
+    // Валидируем категорию из URL и сохранённую корзину
+    const validCats = new Set((state.catalog.categories || []).map((c) => c.id));
+    if (!validCats.has(state.activeCategory)) {
+      state.activeCategory = 'agents';
+    }
     const validIds = new Set(state.catalog.products.map((p) => p.id));
     state.cart = state.cart.filter((id) => validIds.has(id));
     saveCart();

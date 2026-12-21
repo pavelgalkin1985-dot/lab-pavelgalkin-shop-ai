@@ -1508,15 +1508,27 @@ section[id] {
   font-size: 0.9rem;
 }
 
-.footer-links a {
+.footer-links a,
+.footer-copy-btn {
   text-decoration: none;
   color: var(--ivory-200);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
   transition: color 150ms ease;
 }
 
+.footer-copy-btn {
+  color: var(--brass-300);
+  font-weight: 500;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .footer-links a:hover {
+  .footer-links a:hover,
+  .footer-copy-btn:hover {
     color: var(--brass-300);
+    text-decoration: underline;
   }
 }
 

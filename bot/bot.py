@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
 """
-Telegram-бот магазина «Лаборатория Павла Галкина» (python-telegram-bot v22+).
+Telegram-бот магазина «Лаборатория Павла Галкина» v2.0 (python-telegram-bot v22+).
 Синхронизирован с ../data/catalog.json и поддерживает:
 - Deep-links с сайта (?start=buy_vs2, ?start=cart_vs2-cd, ?start=pack_all)
 - Telegram Mini App (web_app_data + MenuButtonWebApp)
-- Оплату по СБП/карте с подтверждением админа в 1 клик
-- Автоматическую оплату через Telegram Payments (ЮKassa/Сбер/Robokassa) и Telegram Stars
+- Оплату по СБП/карте с подтверждением админа в 1 клик + смену реквизитов через /set_payment
+- Автооплату через Telegram Payments (ЮKassa/Сбер/Robokassa) и Telegram Stars
 - Мгновенную выдачу ZIP-архивов из ../products_private/ и раздел «Мои покупки»
+- Админ-CRM: /admin, /orders, /export (CSV для Excel), /broadcast (с подтверждением), /reload
 """
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 import os
 import pathlib
 import sqlite3
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from telegram import (
     BotCommand,
     InlineKeyboardButton,
@@ -48,35 +52,93 @@ from telegram.request import HTTPXRequest
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
 CATALOG_PATH = PROJECT_ROOT / "data" / "catalog.json"
+ENV_PATH = BASE_DIR / ".env"
 DB_PATH = BASE_DIR / "orders.db"
+LOG_PATH = BASE_DIR / "bot.log"
 
-load_dotenv(BASE_DIR / ".env")
+load_dotenv(ENV_PATH)
 
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     level=logging.INFO,
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(LOG_PATH, encoding="utf-8"),
+    ],
 )
+# Не пишем URL с токеном бота в логи
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("lab_shop_bot")
 
 
-def env_bool(name: str, default: bool = False) -> bool:
-    val = os.getenv(name)
+def _parse_bool(val: str | None, default: bool = False) -> bool:
     if val is None:
         return default
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-ADMIN_CHAT_ID = int(os.getenv("ADMIN_CHAT_ID", "0") or "0")
-PAYMENT_DETAILS = os.getenv(
-    "PAYMENT_DETAILS",
-    "Укажите реквизиты СБП / карты в файле bot/.env (переменная PAYMENT_DETAILS).",
-).strip()
-PAYMENT_LINK = os.getenv("PAYMENT_LINK", "").strip()
-PAYMENT_PROVIDER_TOKEN = os.getenv("PAYMENT_PROVIDER_TOKEN", "").strip()
-ENABLE_TELEGRAM_STARS = env_bool("ENABLE_TELEGRAM_STARS", False)
-STARS_PER_ITEM = int(os.getenv("STARS_PER_ITEM", "85") or "85")
-SITE_URL_OVERRIDE = os.getenv("SITE_URL", "").strip()
+class RuntimeConfig:
+    """Горячо перезагружаемая конфигурация из bot/.env."""
+
+    def __init__(self, env_path: pathlib.Path) -> None:
+        self.env_path = env_path
+        self.bot_token: str = ""
+        self.admin_chat_id: int = 0
+        self.payment_details: str = ""
+        self.payment_link: str = ""
+        self.payment_provider_token: str = ""
+        self.enable_stars: bool = False
+        self.stars_per_item: int = 85
+        self.site_url_override: str = ""
+        self.bot_proxy: str = ""
+        self.raw_env: dict[str, str] = {}
+        self.reload()
+
+    def reload(self) -> None:
+        file_vals = {k: (v or "") for k, v in dotenv_values(self.env_path).items()} if self.env_path.exists() else {}
+        self.raw_env = file_vals
+
+        def get(key: str, default: str = "") -> str:
+            if key in file_vals and file_vals[key] != "":
+                return file_vals[key].strip()
+            return os.getenv(key, default).strip()
+
+        self.bot_token = get("BOT_TOKEN")
+        self.admin_chat_id = int(get("ADMIN_CHAT_ID", "0") or "0")
+        self.payment_details = get(
+            "PAYMENT_DETAILS",
+            "Реквизиты не заданы. Администратор может установить их командой /set_payment.",
+        )
+        self.payment_link = get("PAYMENT_LINK")
+        self.payment_provider_token = get("PAYMENT_PROVIDER_TOKEN")
+        self.enable_stars = _parse_bool(get("ENABLE_TELEGRAM_STARS", "false"))
+        self.stars_per_item = int(get("STARS_PER_ITEM", "85") or "85")
+        self.site_url_override = get("SITE_URL")
+        self.bot_proxy = get("BOT_PROXY")
+
+    def get_cloud_link(self, code: str) -> str:
+        key = f"CLOUD_LINK_{code.upper()}"
+        return (self.raw_env.get(key) or os.getenv(key) or "").strip()
+
+    def set_env_value(self, key: str, value: str) -> None:
+        clean_val = value.replace("\r", " ").replace("\n", " | ").strip()
+        lines = self.env_path.read_text(encoding="utf-8").splitlines() if self.env_path.exists() else []
+        updated = False
+        out: list[str] = []
+        for line in lines:
+            if line.startswith(f"{key}="):
+                out.append(f"{key}={clean_val}")
+                updated = True
+            else:
+                out.append(line)
+        if not updated:
+            out.append(f"{key}={clean_val}")
+        self.env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+        self.reload()
+
+
+CFG = RuntimeConfig(ENV_PATH)
 
 
 class CatalogStore:
@@ -102,7 +164,7 @@ class CatalogStore:
 
     @property
     def site_url(self) -> str:
-        return SITE_URL_OVERRIDE or self.shop.get("siteUrl", "")
+        return CFG.site_url_override or self.shop.get("siteUrl", "")
 
     def resolve_codes(self, codes: list[str]) -> list[dict[str, Any]]:
         seen: set[str] = set()
@@ -119,10 +181,22 @@ CATALOG = CatalogStore(CATALOG_PATH)
 
 
 # ============================================================================
-# SQLite Storage
+# SQLite Storage (users + orders + purchases)
 # ============================================================================
 def init_db() -> None:
     with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                full_name TEXT,
+                source_payload TEXT,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL
+            )
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS orders (
@@ -152,6 +226,32 @@ def init_db() -> None:
             """
         )
         conn.commit()
+
+
+def touch_user(user_id: int, username: str | None, full_name: str, source_payload: str = "") -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT user_id FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE users SET username = ?, full_name = ?, last_seen_at = ? WHERE user_id = ?",
+                (username or "", full_name, now, user_id),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO users (user_id, username, full_name, source_payload, first_seen_at, last_seen_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, username or "", full_name, source_payload, now, now),
+            )
+        conn.commit()
+
+
+def get_all_user_ids() -> list[int]:
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT user_id FROM users ORDER BY first_seen_at ASC").fetchall()
+        return [int(r[0]) for r in rows]
 
 
 def create_order(
@@ -196,6 +296,44 @@ def get_order(order_code: str) -> dict[str, Any] | None:
         return d
 
 
+def list_recent_orders(limit: int = 10) -> list[dict[str, Any]]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT * FROM orders ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["product_ids"] = json.loads(d["product_ids"])
+            out.append(d)
+        return out
+
+
+def list_awaiting_orders() -> list[dict[str, Any]]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT * FROM orders WHERE status = 'awaiting_confirm' ORDER BY id ASC"
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["product_ids"] = json.loads(d["product_ids"])
+            out.append(d)
+        return out
+
+
+def list_all_orders() -> list[dict[str, Any]]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT * FROM orders ORDER BY id ASC").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["product_ids"] = json.loads(d["product_ids"])
+            out.append(d)
+        return out
+
+
 def update_order_status(order_code: str, status: str) -> None:
     paid_at = datetime.now(timezone.utc).isoformat() if status == "paid" else None
     with sqlite3.connect(DB_PATH) as conn:
@@ -234,6 +372,7 @@ def get_user_purchases(user_id: int) -> list[str]:
 
 def get_stats() -> dict[str, int]:
     with sqlite3.connect(DB_PATH) as conn:
+        users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         total = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
         paid = conn.execute("SELECT COUNT(*) FROM orders WHERE status = 'paid'").fetchone()[0]
         waiting = conn.execute(
@@ -242,14 +381,24 @@ def get_stats() -> dict[str, int]:
         revenue = (
             conn.execute("SELECT COALESCE(SUM(total_rub), 0) FROM orders WHERE status = 'paid'").fetchone()[0]
         )
-        return {"total": total, "paid": paid, "waiting": waiting, "revenue": revenue}
+        return {"users": users, "total": total, "paid": paid, "waiting": waiting, "revenue": revenue}
 
 
 # ============================================================================
-# UI Builders
+# Helpers & UI Builders
 # ============================================================================
+def is_admin(user_id: int) -> bool:
+    return bool(CFG.admin_chat_id and user_id == CFG.admin_chat_id)
+
+
 def rub(n: int) -> str:
     return f"{n:,}".replace(",", " ") + " ₽"
+
+
+def build_share_url() -> str:
+    url = CATALOG.site_url or "https://t.me/lab_pavelgalkin_shop_bot"
+    text = "Новогодняя витрина AI-скиллов Лаборатории Павла Галкина — всё по 150 ₽ до 31 декабря!"
+    return f"https://t.me/share/url?url={urllib.parse.quote(url)}&text={urllib.parse.quote(text)}"
 
 
 def build_main_keyboard() -> InlineKeyboardMarkup:
@@ -262,7 +411,12 @@ def build_main_keyboard() -> InlineKeyboardMarkup:
 
     all_total = sum(int(p["price"]) for p in CATALOG.products)
     rows.append(
-        [InlineKeyboardButton(f"🎁 Забрать все {len(CATALOG.products)} скиллов · {rub(all_total)}", callback_data="order:pack_all")]
+        [
+            InlineKeyboardButton(
+                f"🎁 Забрать все {len(CATALOG.products)} скиллов · {rub(all_total)}",
+                callback_data="order:pack_all",
+            )
+        ]
     )
 
     for p in CATALOG.products:
@@ -279,9 +433,13 @@ def build_main_keyboard() -> InlineKeyboardMarkup:
     rows.append(
         [
             InlineKeyboardButton("🗂 Мои покупки", callback_data="my_purchases"),
-            InlineKeyboardButton("📣 Канал Лаборатории", url=CATALOG.shop.get("telegramChannel", "https://t.me/photo_video_ai_moscow")),
+            InlineKeyboardButton(
+                "📣 Канал Лаборатории",
+                url=CATALOG.shop.get("telegramChannel", "https://t.me/photo_video_ai_moscow"),
+            ),
         ]
     )
+    rows.append([InlineKeyboardButton("🎄 Поделиться акцией с другом", url=build_share_url())])
     return InlineKeyboardMarkup(rows)
 
 
@@ -307,7 +465,9 @@ def format_order_message(order: dict[str, Any], items: list[dict[str, Any]]) -> 
         "<b>Состав заказа:</b>",
     ]
     for i, item in enumerate(items, 1):
-        lines.append(f"{i}. {item['title']} — <b>{rub(int(item['price']))}</b> <s>{rub(int(item['basePrice']))}</s>")
+        lines.append(
+            f"{i}. {item['title']} — <b>{rub(int(item['price']))}</b> <s>{rub(int(item['basePrice']))}</s>"
+        )
 
     lines.extend(
         [
@@ -315,11 +475,11 @@ def format_order_message(order: dict[str, Any], items: list[dict[str, Any]]) -> 
             f"💰 <b>К оплате: {rub(sale_total)}</b> (экономия {rub(saved)})",
             "",
             "<b>Реквизиты для перевода:</b>",
-            PAYMENT_DETAILS,
+            CFG.payment_details,
         ]
     )
-    if PAYMENT_LINK:
-        lines.append(f"🔗 Быстрая ссылка на оплату: {PAYMENT_LINK}")
+    if CFG.payment_link:
+        lines.append(f"🔗 Быстрая ссылка на оплату: {CFG.payment_link}")
 
     lines.extend(
         [
@@ -334,19 +494,24 @@ def build_order_keyboard(order: dict[str, Any], items: list[dict[str, Any]]) -> 
     code = order["order_code"]
     rows: list[list[InlineKeyboardButton]] = []
 
-    if PAYMENT_PROVIDER_TOKEN:
+    if CFG.payment_provider_token:
         rows.append(
-            [InlineKeyboardButton(f"💳 Оплатить картой сейчас · {rub(int(order['total_rub']))}", callback_data=f"pay_tg:{code}")]
+            [
+                InlineKeyboardButton(
+                    f"💳 Оплатить картой сейчас · {rub(int(order['total_rub']))}",
+                    callback_data=f"pay_tg:{code}",
+                )
+            ]
         )
 
-    if ENABLE_TELEGRAM_STARS:
-        stars = len(items) * STARS_PER_ITEM
+    if CFG.enable_stars:
+        stars = len(items) * CFG.stars_per_item
         rows.append(
             [InlineKeyboardButton(f"⭐ Оплатить Telegram Stars ({stars} ⭐)", callback_data=f"pay_stars:{code}")]
         )
 
-    if PAYMENT_LINK:
-        rows.append([InlineKeyboardButton("🔗 Перейти к оплате", url=PAYMENT_LINK)])
+    if CFG.payment_link:
+        rows.append([InlineKeyboardButton("🔗 Перейти к оплате", url=CFG.payment_link)])
 
     rows.append([InlineKeyboardButton("✅ Я оплатил — отправить чек", callback_data=f"send_receipt:{code}")])
     rows.append([InlineKeyboardButton("← Вернуться в каталог", callback_data="home")])
@@ -365,14 +530,13 @@ async def deliver_products(
     sent_count = 0
     missing: list[str] = []
 
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=(
-            f"🎉 <b>Оплата по заказу #{order_code} подтверждена!</b>\n"
-            f"Отправляю ваши архивы и инструкции. Все купленные файлы также сохранены в разделе «Мои покупки»."
-        ),
-        parse_mode=ParseMode.HTML,
+    header = (
+        f"🎉 <b>Оплата по заказу #{order_code} подтверждена!</b>\n"
+        "Отправляю ваши архивы и инструкции. Все купленные файлы также сохранены в разделе «Мои покупки»."
+        if order_code not in {"TEST", "REPEAT"}
+        else "📦 Отправляю выбранные архивы и инструкции:"
     )
+    await context.bot.send_message(chat_id=chat_id, text=header, parse_mode=ParseMode.HTML)
 
     for pid in product_ids:
         product = CATALOG.by_id.get(pid)
@@ -381,8 +545,7 @@ async def deliver_products(
 
         rel_file = product.get("deliveryFile", "")
         abs_file = PROJECT_ROOT / rel_file
-        cloud_env = f"CLOUD_LINK_{product['code'].upper()}"
-        cloud_url = os.getenv(cloud_env, "").strip()
+        cloud_url = CFG.get_cloud_link(product["code"])
 
         caption_lines = [
             f"📦 <b>{product['title']}</b>",
@@ -420,14 +583,17 @@ async def deliver_products(
             "С наступающим Новым годом!"
         ),
         reply_markup=InlineKeyboardMarkup(
-            [[InlineKeyboardButton("🗂 Мои покупки", callback_data="my_purchases")]]
+            [
+                [InlineKeyboardButton("🗂 Мои покупки", callback_data="my_purchases")],
+                [InlineKeyboardButton("🎄 Поделиться акцией", url=build_share_url())],
+            ]
         ),
     )
     return sent_count, missing
 
 
 # ============================================================================
-# Handlers
+# User Handlers
 # ============================================================================
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
@@ -435,9 +601,10 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not user or not message:
         return
 
-    # Обработка deep-link параметров с сайта (?start=buy_vs2 / cart_vs2-cd / pack_all)
-    if context.args:
-        payload = context.args[0].strip()
+    payload = context.args[0].strip() if context.args else ""
+    touch_user(user.id, user.username, user.full_name, source_payload=payload)
+
+    if payload:
         items: list[dict[str, Any]] = []
         if payload == "pack_all":
             items = list(CATALOG.products)
@@ -461,7 +628,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "🎄 <b>Лаборатория Павла Галкина — Новогодняя витрина AI-скиллов</b>\n\n"
         "До <b>31 декабря (23:59 МСК)</b> каждый рабочий скилл и локальный инструмент стоит <b>150 ₽</b> "
         "(вместо 990–2 990 ₽).\n\n"
-        "Выберите нужный продукт ниже, откройте полную витрину или заберите сразу всю коллекцию из 5 продуктов за <b>750 ₽</b>:"
+        f"Выберите нужный продукт ниже, откройте полную витрину или заберите сразу всю коллекцию из {len(CATALOG.products)} продуктов за "
+        f"<b>{rub(sum(int(p['price']) for p in CATALOG.products))}</b>:"
     )
     reply_kb = build_persistent_reply_kb()
     if reply_kb:
@@ -475,11 +643,12 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def handle_web_app_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Принимает корзину из Telegram Mini App (tg.sendData)."""
     user = update.effective_user
     message = update.effective_message
     if not user or not message or not message.web_app_data:
         return
+
+    touch_user(user.id, user.username, user.full_name, source_payload="mini_app")
 
     try:
         data = json.loads(message.web_app_data.data)
@@ -508,6 +677,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not query or not user:
         return
 
+    touch_user(user.id, user.username, user.full_name)
     await query.answer()
     data = query.data or ""
 
@@ -529,6 +699,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
         bullets = "\n".join(f"• {h}" for h in product.get("highlights", [])[:4])
         inside = "\n".join(f"✓ {f}" for f in product.get("inside", []))
+        all_total = sum(int(p["price"]) for p in CATALOG.products)
         text = (
             f"📦 <b>{product['title']}</b>\n"
             f"<i>{product['categoryLabel']}</i>\n\n"
@@ -540,7 +711,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         kb = InlineKeyboardMarkup(
             [
                 [InlineKeyboardButton(f"🛒 Купить за {rub(int(product['price']))}", callback_data=f"order:{product['code']}")],
-                [InlineKeyboardButton(f"🎁 Взять все {len(CATALOG.products)} скиллов · {rub(sum(int(p['price']) for p in CATALOG.products))}", callback_data="order:pack_all")],
+                [InlineKeyboardButton(f"🎁 Взять все {len(CATALOG.products)} скиллов · {rub(all_total)}", callback_data="order:pack_all")],
                 [InlineKeyboardButton("← Назад в каталог", callback_data="home")],
             ]
         )
@@ -571,7 +742,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         context.user_data["awaiting_receipt_order"] = order_code
         await query.message.reply_text(
             f"📎 Отправьте в этот чат <b>скриншот или PDF-чек оплаты</b> для заказа <b>#{order_code}</b> "
-            f"(или напишите комментарий с именем отправителя).",
+            "(или напишите комментарий с именем отправителя).",
             parse_mode=ParseMode.HTML,
         )
         return
@@ -588,7 +759,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         desc = ", ".join(p["title"] for p in items)[:250]
 
         if is_stars:
-            stars = len(items) * STARS_PER_ITEM
+            stars = len(items) * CFG.stars_per_item
             await context.bot.send_invoice(
                 chat_id=user.id,
                 title=title,
@@ -605,7 +776,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 title=title,
                 description=desc,
                 payload=order_code,
-                provider_token=PAYMENT_PROVIDER_TOKEN,
+                provider_token=CFG.payment_provider_token,
                 currency="RUB",
                 prices=prices,
             )
@@ -642,9 +813,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await deliver_products(context, user.id, [p["id"]], "REPEAT")
         return
 
-    # Админские кнопки подтверждения / отклонения заказа
+    # Админ: подтверждение / отклонение заказа
     if data.startswith("adm_approve:") or data.startswith("adm_reject:"):
-        if ADMIN_CHAT_ID and user.id != ADMIN_CHAT_ID:
+        if not is_admin(user.id):
             await query.message.reply_text("Недостаточно прав.")
             return
         action, order_code = data.split(":", 1)
@@ -676,10 +847,35 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 ),
                 parse_mode=ParseMode.HTML,
             )
+        return
+
+    # Админ: подтверждение рассылки
+    if data == "adm_bcast_confirm" or data == "adm_bcast_cancel":
+        if not is_admin(user.id):
+            return
+        pending_text = context.user_data.pop("pending_broadcast_text", None)
+        await query.edit_message_reply_markup(reply_markup=None)
+        if data == "adm_bcast_cancel" or not pending_text:
+            await query.message.reply_text("Рассылка отменена.")
+            return
+
+        uids = get_all_user_ids()
+        sent, failed = 0, 0
+        for uid in uids:
+            try:
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=pending_text,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=build_main_keyboard(),
+                )
+                sent += 1
+            except Exception:
+                failed += 1
+        await query.message.reply_text(f"📣 Рассылка завершена. Доставлено: {sent}, ошибок: {failed}.")
 
 
 async def handle_receipt_submission(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Принимает фото/документ/текст чека от покупателя и пересылает админу с кнопками."""
     user = update.effective_user
     message = update.effective_message
     if not user or not message:
@@ -703,8 +899,8 @@ async def handle_receipt_submission(update: Update, context: ContextTypes.DEFAUL
         parse_mode=ParseMode.HTML,
     )
 
-    if not ADMIN_CHAT_ID:
-        logger.warning("ADMIN_CHAT_ID не задан в .env — уведомление о заказе #%s не отправлено.", order_code)
+    if not CFG.admin_chat_id:
+        logger.warning("ADMIN_CHAT_ID не задан — уведомление о заказе #%s не отправлено.", order_code)
         return
 
     items = CATALOG.resolve_codes(order["product_ids"])
@@ -725,12 +921,12 @@ async def handle_receipt_submission(update: Update, context: ContextTypes.DEFAUL
     )
 
     try:
-        await message.forward(chat_id=ADMIN_CHAT_ID)
+        await message.forward(chat_id=CFG.admin_chat_id)
     except Exception:
         pass
 
     await context.bot.send_message(
-        chat_id=ADMIN_CHAT_ID,
+        chat_id=CFG.admin_chat_id,
         text=admin_text,
         parse_mode=ParseMode.HTML,
         reply_markup=admin_kb,
@@ -758,9 +954,9 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
     grant_purchases(user.id, order["product_ids"], order_code)
     sent_count, _ = await deliver_products(context, user.id, order["product_ids"], order_code)
 
-    if ADMIN_CHAT_ID:
+    if CFG.admin_chat_id:
         await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
+            chat_id=CFG.admin_chat_id,
             text=(
                 f"⚡ Автооплата прошла! Заказ #{order_code} на {rub(int(order['total_rub']))}.\n"
                 f"Покупатель: {user.full_name} (@{user.username or user.id}). Выдано файлов: {sent_count}."
@@ -785,31 +981,164 @@ async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     if not user or not msg:
         return
-    if ADMIN_CHAT_ID and user.id != ADMIN_CHAT_ID:
+    if CFG.admin_chat_id and not is_admin(user.id):
         await msg.reply_text("Команда доступна только администратору.")
         return
 
     st = get_stats()
+    conv = (st["paid"] / st["users"] * 100) if st["users"] else 0.0
     await msg.reply_text(
         f"📊 <b>Статистика магазина</b>\n\n"
+        f"Пользователей в боте: <b>{st['users']}</b>\n"
         f"Всего заказов: <b>{st['total']}</b>\n"
-        f"Оплачено: <b>{st['paid']}</b>\n"
+        f"Оплачено: <b>{st['paid']}</b> (конверсия {conv:.1f}%)\n"
         f"Ждут проверки чека: <b>{st['waiting']}</b>\n"
         f"Выручка: <b>{rub(st['revenue'])}</b>\n\n"
-        f"Команды:\n"
-        f"/setup_menu — настроить кнопку витрины Mini App\n"
-        f"/test_delivery all — проверить выдачу всех 5 архивов\n"
-        f"/reload — перечитать data/catalog.json",
+        f"<b>Управление:</b>\n"
+        f"/orders — заказы и ожидающие чеки\n"
+        f"/export — выгрузить заказы в CSV (Excel)\n"
+        f"/set_payment &lt;текст&gt; — обновить реквизиты оплаты\n"
+        f"/broadcast &lt;текст&gt; — рассылка по базе (с предпросмотром)\n"
+        f"/test_delivery &lt;код|all&gt; — тест выдачи ZIP-архивов\n"
+        f"/reload — перечитать catalog.json и .env без перезапуска\n"
+        f"/setup_menu — обновить кнопку витрины Mini App",
         parse_mode=ParseMode.HTML,
+    )
+
+
+async def cmd_orders(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    msg = update.effective_message
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
+        return
+
+    awaiting = list_awaiting_orders()
+    if awaiting:
+        await msg.reply_text(f"⏳ <b>Ожидают подтверждения ({len(awaiting)}):</b>", parse_mode=ParseMode.HTML)
+        for o in awaiting:
+            uname = f"@{o['username']}" if o["username"] else f"id:{o['user_id']}"
+            titles = ", ".join(CATALOG.by_id[p]["title"] for p in o["product_ids"] if p in CATALOG.by_id)
+            kb = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(f"✅ Подтвердить #{o['order_code']}", callback_data=f"adm_approve:{o['order_code']}"),
+                        InlineKeyboardButton("❌ Отклонить", callback_data=f"adm_reject:{o['order_code']}"),
+                    ]
+                ]
+            )
+            await msg.reply_text(
+                f"#{o['order_code']} · {o['full_name']} ({uname}) · <b>{rub(int(o['total_rub']))}</b>\n{titles}",
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb,
+            )
+
+    recent = list_recent_orders(10)
+    if not recent:
+        await msg.reply_text("Заказов пока нет.")
+        return
+
+    status_map = {
+        "pending": "🟡 создан",
+        "awaiting_confirm": "🟠 ждёт чек",
+        "paid": "🟢 оплачен",
+        "rejected": "🔴 отклонён",
+    }
+    lines = ["🧾 <b>Последние заказы:</b>"]
+    for o in recent:
+        uname = f"@{o['username']}" if o["username"] else f"id:{o['user_id']}"
+        st = status_map.get(o["status"], o["status"])
+        lines.append(f"• <b>#{o['order_code']}</b> | {st} | {rub(int(o['total_rub']))} | {uname}")
+    await msg.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
+
+
+async def cmd_export(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    msg = update.effective_message
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
+        return
+
+    orders = list_all_orders()
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow(["Заказ", "Статус", "Сумма (₽)", "Товары", "Имя", "Username", "User ID", "Создан (UTC)", "Оплачен (UTC)"])
+    for o in orders:
+        titles = ", ".join(CATALOG.by_id[p]["title"] for p in o["product_ids"] if p in CATALOG.by_id)
+        writer.writerow([
+            o["order_code"],
+            o["status"],
+            o["total_rub"],
+            titles,
+            o["full_name"],
+            o["username"],
+            o["user_id"],
+            o["created_at"],
+            o["paid_at"] or "",
+        ])
+
+    csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    fname = f"lab_orders_{datetime.now().strftime('%Y-%m-%d_%H%M')}.csv"
+    await msg.reply_document(
+        document=io.BytesIO(csv_bytes),
+        filename=fname,
+        caption=f"📊 Выгрузка заказов ({len(orders)} шт.). Открывается прямо в Excel.",
+    )
+
+
+async def cmd_set_payment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    msg = update.effective_message
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
+        return
+
+    raw = (msg.text or "").partition(" ")[2].strip()
+    if not raw:
+        await msg.reply_text(
+            "Использование:\n<code>/set_payment СБП +7 999 000-00-00 (Т-Банк, Павел Г.)</code>\n\n"
+            f"Текущие реквизиты:\n{CFG.payment_details}",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    CFG.set_env_value("PAYMENT_DETAILS", raw)
+    await msg.reply_text(
+        f"✅ Реквизиты обновлены и сохранены в локальный <code>bot/.env</code>:\n\n{CFG.payment_details}",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+async def cmd_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    msg = update.effective_message
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
+        return
+
+    raw = (msg.text or "").partition(" ")[2].strip()
+    if not raw:
+        await msg.reply_text(
+            "Использование:\n<code>/broadcast Осталось 48 часов новогодней акции: все скиллы по 150 ₽!</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    uids = get_all_user_ids()
+    context.user_data["pending_broadcast_text"] = raw
+    kb = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(f"📣 Отправить ({len(uids)} чел.)", callback_data="adm_bcast_confirm")],
+            [InlineKeyboardButton("Отмена", callback_data="adm_bcast_cancel")],
+        ]
+    )
+    await msg.reply_text(
+        f"👀 <b>Предпросмотр рассылки ({len(uids)} получателей):</b>\n\n{raw}",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
     )
 
 
 async def cmd_setup_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     msg = update.effective_message
-    if not user or not msg:
-        return
-    if ADMIN_CHAT_ID and user.id != ADMIN_CHAT_ID:
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
         return
 
     await context.bot.set_my_commands(
@@ -832,9 +1161,7 @@ async def cmd_setup_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 async def cmd_test_delivery(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     msg = update.effective_message
-    if not user or not msg:
-        return
-    if ADMIN_CHAT_ID and user.id != ADMIN_CHAT_ID:
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
         return
 
     arg = context.args[0] if context.args else "all"
@@ -850,12 +1177,16 @@ async def cmd_test_delivery(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 async def cmd_reload(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     msg = update.effective_message
-    if not user or not msg:
+    if not user or not msg or (CFG.admin_chat_id and not is_admin(user.id)):
         return
-    if ADMIN_CHAT_ID and user.id != ADMIN_CHAT_ID:
-        return
+    CFG.reload()
     CATALOG.reload()
-    await msg.reply_text(f"✅ Каталог перечитан: {len(CATALOG.products)} продуктов.")
+    await msg.reply_text(
+        f"✅ Конфигурация и каталог перечитаны!\n"
+        f"Продуктов: <b>{len(CATALOG.products)}</b>\n"
+        f"Реквизиты: {CFG.payment_details}",
+        parse_mode=ParseMode.HTML,
+    )
 
 
 async def cmd_purchases(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -863,6 +1194,7 @@ async def cmd_purchases(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     msg = update.effective_message
     if not user or not msg:
         return
+    touch_user(user.id, user.username, user.full_name)
     pids = get_user_purchases(user.id)
     if not pids:
         await msg.reply_text("У вас пока нет покупок.", reply_markup=build_main_keyboard())
@@ -881,7 +1213,7 @@ async def cmd_purchases(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 def build_httpx_request(read_timeout: float = 30.0) -> HTTPXRequest:
     """Форсируем IPv4-транспорт (защита от поломанного IPv6 в РФ) и подхватываем BOT_PROXY."""
-    proxy = os.getenv("BOT_PROXY", "").strip()
+    proxy = CFG.bot_proxy
     if not proxy:
         sys_proxies = urllib.request.getproxies()
         proxy = sys_proxies.get("https") or sys_proxies.get("http") or ""
@@ -898,7 +1230,7 @@ def build_httpx_request(read_timeout: float = 30.0) -> HTTPXRequest:
 
 
 def main() -> None:
-    if not BOT_TOKEN:
+    if not CFG.bot_token:
         raise SystemExit(
             "Ошибка: не задан BOT_TOKEN.\n"
             "Скопируйте bot/.env.example в bot/.env и впишите токен от @BotFather."
@@ -907,7 +1239,7 @@ def main() -> None:
     init_db()
     app = (
         Application.builder()
-        .token(BOT_TOKEN)
+        .token(CFG.bot_token)
         .request(build_httpx_request(read_timeout=30.0))
         .get_updates_request(build_httpx_request(read_timeout=45.0))
         .build()
@@ -917,6 +1249,10 @@ def main() -> None:
     app.add_handler(CommandHandler("purchases", cmd_purchases))
     app.add_handler(CommandHandler("whoami", cmd_whoami))
     app.add_handler(CommandHandler("admin", cmd_admin))
+    app.add_handler(CommandHandler("orders", cmd_orders))
+    app.add_handler(CommandHandler("export", cmd_export))
+    app.add_handler(CommandHandler("set_payment", cmd_set_payment))
+    app.add_handler(CommandHandler("broadcast", cmd_broadcast))
     app.add_handler(CommandHandler("setup_menu", cmd_setup_menu))
     app.add_handler(CommandHandler("test_delivery", cmd_test_delivery))
     app.add_handler(CommandHandler("reload", cmd_reload))
@@ -932,7 +1268,7 @@ def main() -> None:
         )
     )
 
-    logger.info("Бот «Лаборатория Павла Галкина» запущен (%d продуктов в каталоге).", len(CATALOG.products))
+    logger.info("Бот «Лаборатория Павла Галкина» v2.0 запущен (%d продуктов в каталоге).", len(CATALOG.products))
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
