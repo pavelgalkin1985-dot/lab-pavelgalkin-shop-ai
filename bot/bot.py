@@ -16,9 +16,11 @@ import logging
 import os
 import pathlib
 import sqlite3
+import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
+import httpx
 from dotenv import load_dotenv
 from telegram import (
     BotCommand,
@@ -41,6 +43,7 @@ from telegram.ext import (
     PreCheckoutQueryHandler,
     filters,
 )
+from telegram.request import HTTPXRequest
 
 BASE_DIR = pathlib.Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
@@ -876,6 +879,24 @@ async def cmd_purchases(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     )
 
 
+def build_httpx_request(read_timeout: float = 30.0) -> HTTPXRequest:
+    """Форсируем IPv4-транспорт (защита от поломанного IPv6 в РФ) и подхватываем BOT_PROXY."""
+    proxy = os.getenv("BOT_PROXY", "").strip()
+    if not proxy:
+        sys_proxies = urllib.request.getproxies()
+        proxy = sys_proxies.get("https") or sys_proxies.get("http") or ""
+    kwargs: dict[str, Any] = {
+        "transport": httpx.AsyncHTTPTransport(local_address="0.0.0.0", proxy=proxy or None),
+    }
+    return HTTPXRequest(
+        connect_timeout=15.0,
+        read_timeout=read_timeout,
+        write_timeout=60.0,
+        pool_timeout=15.0,
+        httpx_kwargs=kwargs,
+    )
+
+
 def main() -> None:
     if not BOT_TOKEN:
         raise SystemExit(
@@ -884,7 +905,13 @@ def main() -> None:
         )
 
     init_db()
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .request(build_httpx_request(read_timeout=30.0))
+        .get_updates_request(build_httpx_request(read_timeout=45.0))
+        .build()
+    )
 
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("purchases", cmd_purchases))
