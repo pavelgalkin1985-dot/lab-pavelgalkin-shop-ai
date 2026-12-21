@@ -596,7 +596,9 @@ section[id] {
 
 .ticket-quicklist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  min-width: 0;
 }
 
 .quick-row {
@@ -604,6 +606,8 @@ section[id] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
   background-color: rgba(8, 26, 22, 0.55);
@@ -611,7 +615,9 @@ section[id] {
 }
 
 .quick-row-info {
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .quick-row-title {

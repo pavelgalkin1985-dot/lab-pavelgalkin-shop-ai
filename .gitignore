@@ -6,6 +6,8 @@ products_private/
 private/
 .env
 .env.*
+!.env.example
+!bot/.env.example
 *.db
 *.sqlite
 *.sqlite3
