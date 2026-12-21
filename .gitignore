@@ -1,0 +1,11 @@
+﻿# Никогда не публиковать платные архивы скиллов и секреты
+*.zip
+*.rar
+*.7z
+products_private/
+private/
+.env
+.env.*
+node_modules/
+.DS_Store
+Thumbs.db
