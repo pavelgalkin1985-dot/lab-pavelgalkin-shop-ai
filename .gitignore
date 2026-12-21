@@ -6,6 +6,11 @@ products_private/
 private/
 .env
 .env.*
+*.db
+*.sqlite
+*.sqlite3
+__pycache__/
+*.pyc
 node_modules/
 .DS_Store
 Thumbs.db

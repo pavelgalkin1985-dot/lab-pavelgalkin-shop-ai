@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#081A16">
+  <title>Лаборатория Павла Галкина — Новогодняя витрина AI-скиллов (всё по 150 ₽)</title>
+  <meta name="description" content="Новогодняя распродажа рабочих AI-скиллов и локальных инструментов от Лаборатории Павла Галкина. До 31 декабря любая позиция — 150 ₽, мгновенная выдача в Telegram.">
+
+  <!-- Open Graph для красивого превью в Telegram -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Лаборатория Павла Галкина — Всё по 150 ₽ до Нового года">
+  <meta property="og:description" content="Голосовая студия 2.0, Режиссёр клипов (9 модулей), Baku Blender MCP, Growth Teardown и Juice-1. Мгновенная выдача архивов в Telegram-боте.">
+  <meta property="og:image" content="https://pavelgalkin1985-dot.github.io/lab-pavelgalkin-shop-ai/assets/img/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <!-- Поддержка запуска магазина как Telegram Mini App -->
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#flagships">Перейти к каталогу скиллов</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Лаборатория Павла Галкина — на главную">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L14.3 9.2L21 11.5L14.3 13.8L12 20.5L9.7 13.8L3 11.5L9.7 9.2L12 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <circle cx="12" cy="11.5" r="2" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-name">Лаборатория Павла Галкина</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Основная навигация">
+        <a href="#flagships">Флагманы</a>
+        <a href="#catalog">Все скиллы</a>
+        <a href="#bundle">Полный набор</a>
+        <a href="#faq">Вопросы</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="snow-toggle" id="snowToggle" aria-pressed="true" aria-label="Приостановить новогодний снег">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3V21M3 12H21M5.6 5.6L18.4 18.4M18.4 5.6L5.6 18.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <span class="snow-toggle-text">Снег</span>
+        </button>
+
+        <button type="button" class="cart-trigger" id="headerCartBtn" aria-label="Открыть корзину" aria-controls="cartDrawer" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 7H19L17.6 15.2C17.4 16.2 16.5 17 15.5 17H9.2C8.2 17 7.3 16.2 7.1 15.2L5.3 4.5H3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="9.5" cy="20" r="1.2" fill="currentColor"/>
+            <circle cx="15.5" cy="20" r="1.2" fill="currentColor"/>
+          </svg>
+          <span>Корзина</span>
+          <span class="cart-count" id="headerCartCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- 1. HERO: Зимний еловый салон -->
+    <section class="hero" aria-labelledby="hero-title">
+      <canvas class="hero-snow" id="heroSnow" aria-hidden="true"></canvas>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <h1 id="hero-title">Новогодняя витрина AI&#8209;скиллов: всё по&nbsp;150&nbsp;₽</h1>
+          <p class="hero-lead">
+            Рабочие скиллы и локальные инструменты от Лаборатории Павла Галкина — от локальной студии озвучки и режиссуры клипов до 3D в&nbsp;Blender и анализа конкурентов. До 31&nbsp;декабря любая позиция стоит&nbsp;150&nbsp;₽ с мгновенной выдачей архива в&nbsp;Telegram.
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#flagships">Выбрать скиллы</a>
+            <button type="button" class="btn btn-brass" id="heroBuyAllBtn">Забрать все 5 за&nbsp;750&nbsp;₽</button>
+          </div>
+
+          <ul class="hero-facts" aria-label="Условия новогодней акции">
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12.5L9.5 17L19 7.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Готовые <span translate="no">ZIP</span>-архивы с инструкциями на русском</span>
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12.5L9.5 17L19 7.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Выдача в Telegram-боте и доступ к повторной загрузке</span>
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 12.5L9.5 17L19 7.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Для <span translate="no">Antigravity, Codex, Claude Code, ChatGPT</span> и&nbsp;ПК</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Правая интерактивная карточка новогодней акции -->
+        <aside class="winter-ticket" aria-label="Таймер и быстрый выбор акции">
+          <div class="ticket-head">
+            <div>
+              <p class="ticket-label">Акция до 31&nbsp;декабря, 23:59&nbsp;МСК</p>
+              <p class="ticket-sub">Единая новогодняя цена на весь каталог</p>
+            </div>
+            <span class="ticket-price-pill">150&nbsp;₽</span>
+          </div>
+
+          <div class="countdown" id="countdown" aria-label="Время до конца новогодней акции">
+            <div class="countdown-cell">
+              <span class="countdown-num" id="cdDays">00</span>
+              <span class="countdown-unit">дн</span>
+            </div>
+            <span class="countdown-sep" aria-hidden="true">:</span>
+            <div class="countdown-cell">
+              <span class="countdown-num" id="cdHours">00</span>
+              <span class="countdown-unit">ч</span>
+            </div>
+            <span class="countdown-sep" aria-hidden="true">:</span>
+            <div class="countdown-cell">
+              <span class="countdown-num" id="cdMins">00</span>
+              <span class="countdown-unit">мин</span>
+            </div>
+            <span class="countdown-sep" aria-hidden="true">:</span>
+            <div class="countdown-cell">
+              <span class="countdown-num" id="cdSecs">00</span>
+              <span class="countdown-unit">сек</span>
+            </div>
+          </div>
+
+          <div class="ticket-divider" aria-hidden="true"></div>
+
+          <div class="ticket-quicklist" id="heroQuickList" aria-label="Быстрое добавление продуктов в корзину">
+            <!-- Рендерится из data/catalog.json -->
+          </div>
+
+          <div class="ticket-footer">
+            <div class="ticket-savings">
+              <span class="ticket-savings-label">Весь набор (5&nbsp;из&nbsp;5)</span>
+              <span class="ticket-savings-vals">
+                <s>8&nbsp;450&nbsp;₽</s>
+                <strong>750&nbsp;₽</strong>
+              </span>
+            </div>
+            <button type="button" class="btn btn-ticket-action" id="ticketOpenCartBtn">Открыть корзину</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 2. ФЛАГМАНЫ ЛАБОРАТОРИИ -->
+    <section class="section section-paper" id="flagships" aria-labelledby="flagships-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="flagships-title">Два главных продукта Лаборатории</h2>
+          <p class="section-desc">
+            Флагманские разработки, которыми Павел пользуется в реальных проектах. В обычное время каждый стоит от 2&nbsp;490&nbsp;₽, до конца года — по&nbsp;150&nbsp;₽.
+          </p>
+        </div>
+
+        <div class="flagship-stack" id="flagshipStack">
+          <!-- Рендерится из data/catalog.json -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ПОЛНЫЙ КАТАЛОГ С ФИЛЬТРАЦИЕЙ -->
+    <section class="section section-paper-alt" id="catalog" aria-labelledby="catalog-title">
+      <div class="container">
+        <div class="catalog-topbar">
+          <div class="section-head section-head-compact">
+            <h2 id="catalog-title">Инструменты и скиллы для агентов</h2>
+            <p class="section-desc">
+              Соберите свою полку задач: 3D-моделирование через <span translate="no">MCP</span>, разбор конкурентов перед запуском <span translate="no">MVP</span> и проектирование интерфейсов.
+            </p>
+          </div>
+
+          <div class="filter-bar" id="filterBar" role="tablist" aria-label="Фильтр каталога по категориям">
+            <!-- Рендерится из data/catalog.json -->
+          </div>
+        </div>
+
+        <div class="catalog-grid" id="catalogGrid" aria-live="polite">
+          <!-- Рендерится из data/catalog.json -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. ПОЛНЫЙ НОВОГОДНИЙ НАБОР (контрастная хвойная полоса) -->
+    <section class="section section-spruce" id="bundle" aria-labelledby="bundle-title">
+      <div class="container">
+        <div class="bundle-panel">
+          <div class="bundle-main">
+            <h2 id="bundle-title">Заберите все 5 продуктов одним пакетом</h2>
+            <p class="bundle-text">
+              Вместо выбора одного инструмента можно положить в заказ всю стартовую коллекцию Лаборатории: «Голосовая студия 2.0», «Режиссёр клипов», <span translate="no">Baku Blender MCP</span>, <span translate="no">Growth Teardown</span> и <span translate="no">Juice&#8209;1</span>.
+            </p>
+
+            <ul class="bundle-list" id="bundleList">
+              <!-- Рендерится из data/catalog.json -->
+            </ul>
+          </div>
+
+          <div class="bundle-checkout">
+            <div class="bundle-math">
+              <div class="bundle-math-row">
+                <span>Базовая стоимость 5 продуктов</span>
+                <s id="bundleBaseTotal">8&nbsp;450&nbsp;₽</s>
+              </div>
+              <div class="bundle-math-row">
+                <span>Новогодняя скидка</span>
+                <span class="bundle-discount" id="bundleSavings">−7&nbsp;700&nbsp;₽ (−91%)</span>
+              </div>
+              <div class="bundle-math-total">
+                <span>К оплате до 31 декабря</span>
+                <strong id="bundleSaleTotal">750&nbsp;₽</strong>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-block" id="bundleBuyBtn">
+              Добавить все 5 в корзину · 750&nbsp;₽
+            </button>
+            <p class="bundle-note">
+              Единый заказ в Telegram-боте — все 5&nbsp;<span translate="no">ZIP</span>-архивов придут сразу после подтверждения оплаты.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. КАК ПОЛУЧИТЬ И УСТАНОВИТЬ -->
+    <section class="section section-paper" id="how-it-works" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="how-title">От клика до запуска за две минуты</h2>
+          <p class="section-desc">
+            Сайт и Telegram-бот работают на одном каталоге: корзина переносится в бота автоматически, а все оплаченные файлы хранятся в вашем личном разделе покупок.
+          </p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-item">
+            <span class="step-index" aria-hidden="true">1</span>
+            <h3>Выберите скиллы</h3>
+            <p>Добавьте нужные позиции по&nbsp;150&nbsp;₽ или возьмите полный новогодний набор из 5&nbsp;продуктов.</p>
+          </li>
+          <li class="step-item">
+            <span class="step-index" aria-hidden="true">2</span>
+            <h3>Перейдите в Telegram-бота</h3>
+            <p>Кнопка оформления откроет бота Лаборатории с уже собранным списком и итоговой суммой.</p>
+          </li>
+          <li class="step-item">
+            <span class="step-index" aria-hidden="true">3</span>
+            <h3>Оплатите заказ</h3>
+            <p>Быстрый перевод по СБП или встроенная оплата — без создания личных кабинетов и паролей.</p>
+          </li>
+          <li class="step-item">
+            <span class="step-index" aria-hidden="true">4</span>
+            <h3>Заберите архивы и инструкции</h3>
+            <p>Бот мгновенно отправит готовые <span translate="no">ZIP</span>-пакеты и пошаговые памятки подключения на русском.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 6. АВТОР И ВОПРОСЫ (FAQ) -->
+    <section class="section section-paper-alt" id="faq" aria-labelledby="faq-title">
+      <div class="container faq-layout">
+        <div class="author-card">
+          <h2>Кто собирает эти скиллы</h2>
+          <p>
+            <strong>Павел Галкин</strong> — коммерческий фотограф, автор канала «Lab Павел Галкин» и практик ИИ-агентов. Каждый инструмент в этой витрине сначала проверяется на реальных задачах съёмки, монтажа, озвучки и автоматизации — и только потом упаковывается для подписчиков.
+          </p>
+          <p>
+            Новые скиллы, разборы кейсов и обновления уже купленных пакетов выходят в Telegram-лаборатории.
+          </p>
+          <a class="btn btn-outline" href="https://t.me/photo_video_ai_moscow" target="_blank" rel="noopener noreferrer">
+            Открыть <span translate="no">@photo_video_ai_moscow</span>
+          </a>
+        </div>
+
+        <div class="faq-list-wrap">
+          <h2 id="faq-title">Частые вопросы</h2>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Что именно я получу сразу после оплаты?</summary>
+              <div class="faq-answer">
+                <p>Telegram-бот отправит готовые <span translate="no">ZIP</span>-архивы по каждому выбранному товару: внутри файлы скиллов (<span translate="no">SKILL.md</span> / код студии), готовые конфиги <span translate="no">MCP</span>, шаблоны промптов и русская пошаговая инструкция запуска. Архивы остаются в истории чата и в кнопке «Мои покупки».</p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>С какими ИИ-инструментами работают скиллы?</summary>
+              <div class="faq-answer">
+                <p>«Режиссёр клипов», <span translate="no">Baku</span> и <span translate="no">Juice&#8209;1</span> работают в <span translate="no">Antigravity, Codex, Claude Code</span> и <span translate="no">Cursor</span>. <span translate="no">Growth Teardown</span> поддерживает <span translate="no">ChatGPT, Claude, Claude Code</span> и <span translate="no">Codex</span>. «Голосовая студия 2.0» запускается локально на Windows&nbsp;10/11 (нужны <span translate="no">Python&nbsp;3.11</span>, <span translate="no">FFmpeg</span> и 16+&nbsp;ГБ ОЗУ).</p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Почему «Голосовая студия 2.0» приходит лёгким архивом, а модели скачиваются отдельно?</summary>
+              <div class="faq-answer">
+                <p>Открытые нейросетевые веса <span translate="no">VoxCPM2</span> и русской модели <span translate="no">Shtorm-VoxCPM2-RU</span> весят около 9,2&nbsp;ГБ. В архиве идёт чистый код студии без лишних данных и готовый скрипт <code>download_models.ps1</code>, который сам скачивает официальные модели с <span translate="no">HuggingFace</span> в нужные папки.</p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Как долго действует цена 150&nbsp;₽?</summary>
+              <div class="faq-answer">
+                <p>Акционная цена 150&nbsp;₽ за любую позицию действует до 31&nbsp;декабря 2026 года, 23:59 по московскому времени. После окончания акции витрина вернётся к базовым ценам.</p>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Что делать, если возникнет вопрос при установке?</summary>
+              <div class="faq-answer">
+                <p>В каждом пакете лежит подробная пошаговая инструкция. Если что-то пойдёт не так на вашем компьютере, напишите в комментарии канала <a href="https://t.me/photo_video_ai_moscow" target="_blank" rel="noopener noreferrer" translate="no">@photo_video_ai_moscow</a> или прямо в поддержку бота.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>Лаборатория Павла Галкина</strong>
+        <span>Новогодняя витрина AI-скиллов · 2026</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://t.me/photo_video_ai_moscow" target="_blank" rel="noopener noreferrer">Telegram-лаборатория</a>
+        <a href="#flagships">Флагманы</a>
+        <a href="#catalog">Каталог</a>
+        <a href="#faq">Вопросы</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Мобильная нижняя плашка корзины -->
+  <div class="mobile-cart-bar" id="mobileCartBar" hidden>
+    <button type="button" class="mobile-cart-btn" id="mobileCartBtn" aria-controls="cartDrawer">
+      <span class="mobile-cart-summary">
+        <strong id="mobileCartCountText">1 скилл</strong>
+        <span id="mobileCartTotalText">150&nbsp;₽</span>
+      </span>
+      <span class="mobile-cart-cta">Перейти к оформлению</span>
+    </button>
+  </div>
+
+  <!-- Выдвижная шторка корзины -->
+  <div class="overlay" id="cartOverlay" hidden></div>
+  <aside class="drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle" hidden>
+    <div class="drawer-header">
+      <h2 id="cartTitle">Ваш заказ</h2>
+      <button type="button" class="icon-close" id="cartCloseBtn" aria-label="Закрыть корзину">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body" id="cartBody">
+      <!-- Рендерится динамически -->
+    </div>
+
+    <div class="drawer-footer" id="cartFooter">
+      <!-- Рендерится динамически -->
+    </div>
+  </aside>
+
+  <!-- Детальная панель товара «Что внутри архива» -->
+  <div class="overlay" id="detailOverlay" hidden></div>
+  <aside class="sheet" id="detailSheet" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden>
+    <div class="sheet-header">
+      <h2 id="detailTitle">Состав пакета</h2>
+      <button type="button" class="icon-close" id="detailCloseBtn" aria-label="Закрыть описание товара">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="detailBody">
+      <!-- Рендерится динамически -->
+    </div>
+    <div class="sheet-footer" id="detailFooter">
+      <!-- Рендерится динамически -->
+    </div>
+  </aside>
+
+  <!-- Живой статус-тост -->
+  <div class="toast-region" aria-live="polite" aria-atomic="true">
+    <div class="toast" id="toast" hidden>
+      <span class="toast-text" id="toastText"></span>
+      <button type="button" class="toast-action" id="toastActionBtn">Корзина</button>
+    </div>
+  </div>
+
+  <script src="data/catalog.js" defer></script>
+  <script src="assets/script.js" defer></script>
+</body>
+</html>
