@@ -205,7 +205,8 @@ section[id] {
 .site-nav {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 24px;
+  flex-shrink: 0;
 }
 
 .site-nav a {
@@ -213,6 +214,7 @@ section[id] {
   font-weight: 500;
   color: var(--ivory-200);
   text-decoration: none;
+  white-space: nowrap;
   transition: color 150ms ease;
 }
 
@@ -1938,6 +1940,10 @@ section[id] {
    Responsive Breakpoints
    ========================================================================== */
 @media (max-width: 1024px) {
+  .site-nav {
+    display: none;
+  }
+
   .hero-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
