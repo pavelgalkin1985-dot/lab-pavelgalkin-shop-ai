@@ -11,7 +11,7 @@ window.__LPG_CATALOG__ = {
     "promoLabel": "Новогодняя акция до 31 декабря",
     "telegramChannel": "https://t.me/photo_video_ai_moscow",
     "telegramChannelHandle": "@photo_video_ai_moscow",
-    "botUsername": "YOUR_BOT_USERNAME",
+    "botUsername": "lab_pavelgalkin_shop_bot",
     "siteUrl": "https://pavelgalkin1985-dot.github.io/lab-pavelgalkin-shop-ai/"
   },
   "categories": [
